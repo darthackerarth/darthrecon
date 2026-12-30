@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools==84.2.1", "wheel==0.48.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "darthrecon"
+dynamic = ["version"]
+description = "Passive exposure inventory from scoped evidence"
+readme = "README.md"
+requires-python = ">=3.12"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{name = "darthackerarth"}]
+dependencies = []
+
+[project.urls]
+Repository = "https://github.com/darthackerarth/darthrecon"
+
+[project.scripts]
+darthrecon = "darthrecon.cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "darthrecon.__version__"}
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-ra --strict-markers"
+
+[tool.ruff]
+target-version = "py312"
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "I", "B", "S"]
+per-file-ignores = {"tests/*.py" = ["S101"], "benchmarks/*.py" = ["S101"]}
+
+[tool.coverage.run]
+branch = true
+source = ["darthrecon"]
+
+[tool.coverage.report]
+fail_under = 85
+show_missing = true
