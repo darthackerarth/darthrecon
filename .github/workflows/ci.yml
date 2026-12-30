@@ -1,0 +1,89 @@
+name: Quality and build
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: ubuntu-latest, python: "3.12"}
+          - {os: ubuntu-latest, python: "3.13"}
+          - {os: macos-latest, python: "3.12"}
+          - {os: windows-latest, python: "3.12"}
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Create isolated environment
+        shell: bash
+        run: |
+          python -m venv .venv
+          python -c 'import os; from pathlib import Path; print(Path(".venv", "Scripts" if os.name == "nt" else "bin").resolve())' >> "$GITHUB_PATH"
+      - run: python -m pip install --no-deps -r requirements-dev.txt
+      - run: python -m pip check
+      - run: python -m ruff check .
+      - run: python -m ruff format --check .
+      - run: python -m coverage run -m pytest
+      - run: python -m coverage report
+
+  dependency-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m venv .venv
+      - run: .venv/bin/python -m pip install --no-deps -r requirements-dev.txt
+      - run: .venv/bin/python -m pip check
+      - run: .venv/bin/pip-audit --local --strict --progress-spinner off
+
+  distribution:
+    needs: [quality, dependency-audit]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - run: python -m venv .venv
+      - run: .venv/bin/python -m pip install --no-deps -r requirements-dev.txt
+      - name: Build and verify reproducible wheel
+        run: |
+          export SOURCE_DATE_EPOCH="$(git show -s --format=%ct)"
+          .venv/bin/python -m build --no-isolation
+          .venv/bin/python -m build --no-isolation --wheel --outdir "$RUNNER_TEMP/rebuild"
+          cmp dist/*.whl "$RUNNER_TEMP/rebuild/"*.whl
+      - name: Smoke test the installed wheel
+        run: |
+          .venv/bin/python -m pip install --no-deps dist/*.whl
+          .venv/bin/darthrecon --version
+          .venv/bin/darthrecon snapshot --scope examples/scope.json --source examples/observations.json --as-of 2026-07-08 --format json > "$RUNNER_TEMP/snapshot.json"
+          .venv/bin/darthrecon compare "$RUNNER_TEMP/snapshot.json" "$RUNNER_TEMP/snapshot.json"
+      - name: Verify tag matches package version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          published_version="$(.venv/bin/python -c 'from importlib.metadata import version; print(version("darthrecon"))')"
+          test "$GITHUB_REF_NAME" = "v$published_version"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: darthrecon-distributions
+          path: dist/*
+          if-no-files-found: error

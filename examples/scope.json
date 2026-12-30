@@ -1,0 +1,4 @@
+{
+  "exact": ["archive.example.test"],
+  "subtrees": ["fleet.example.test"]
+}
